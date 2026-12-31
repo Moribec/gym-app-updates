@@ -1,0 +1,29 @@
+# Macht aus einer hochgeladenen, schon signierten App-Datei eine Veröffentlichung.
+# Läuft nur auf dem Zweig "release". Kennt keinen Schlüssel und prüft die Unterschrift, bevor etwas öffentlich wird.
+name: App veröffentlichen
+on:
+  push:
+    branches: [release]
+permissions: {}
+concurrency: { group: release, cancel-in-progress: false }
+jobs:
+  veroeffentlichen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          CERT: 0a47ca9f671ad149532e79a53443a8e13aab3f5f039c70f1d9ca64e53250600d
+        run: |
+          set -euo pipefail
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | grep -E '/[0-9.]+$' | sort -V | tail -1)
+          "$bt/apksigner" verify --min-sdk-version 30 --print-certs gym-app.apk > certs.txt
+          test "$(grep -c 'certificate SHA-256 digest:' certs.txt)" = 1
+          grep -q "certificate SHA-256 digest: $CERT\$" certs.txt
+          info=$("$bt/aapt2" dump badging gym-app.apk | head -1)
+          [[ $info =~ ^package:\ name=\'de\.gymapp\.privat\'\ versionCode=\'([0-9]+)\'\ versionName=\'([0-9]+\.[0-9]+\.[0-9]+)\' ]]
+          v=${BASH_REMATCH[2]}
+          gh release create "v$v" gym-app.apk --repo "$GITHUB_REPOSITORY" --target main --title "Gym $v" --notes-file neu.txt --latest
